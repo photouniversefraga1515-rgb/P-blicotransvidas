@@ -1,0 +1,661 @@
+ <!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sistema de Treinamento</title>
+<style>
+body, html {margin:0;padding:0;font-family:Arial, sans-serif;overflow-x:hidden;height:100%;background:#111;color:white;}
+.container {max-width:420px;margin:30px auto;background:rgba(0,0,0,0.85);padding:18px;border-radius:10px;text-align:center;box-shadow:0 0 15px red;}
+input,button,select,textarea {width:90%;padding:10px;margin:8px 0;border:none;border-radius:5px;}
+button {background:darkred;color:white;font-weight:bold;cursor:pointer;}
+button:hover {background:red;}
+.botoes-coluna {display:flex;flex-direction:column;align-items:center;}
+.alerta {position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(0,255,0,0.12);color:#00ff99;padding:10px 20px;border-radius:8px;font-weight:bold;display:none;z-index:9999;}
+.small {width:45%; display:inline-block; margin:4px;}
+.result-block a{color:lime;}
+.result-block {text-align:left;padding:10px;background:rgba(255,255,255,0.03);border-radius:8px;margin-top:10px;}
+</style>
+</head>
+<body>
+<div class="container" id="loginBox">
+  <h2>Login</h2>
+  <select id="tipoUsuario">
+    <option value="aluno">Aluno</option>
+    <option value="adm">Administrador</option>
+  </select><br>
+  <input type="text" id="usuario" placeholder="Usuário ou CPF"><br>
+  <input type="password" id="senha" placeholder="Senha"><br>
+  <button onclick="somBotao(); login()">Entrar</button>
+  <p id="mensagemLogin"></p>
+</div>
+
+<!-- ======= PAINEL DO ADMINISTRADOR (SEM O BOTÃO 'ALUNO') ======= -->
+<div class="container" id="painelADM" style="display:none">
+  <h2>Painel do Administrador</h2>
+  <div class="botoes-coluna">
+    <button onclick="somBotao(); abrirCadastroAluno()">Cadastrar Aluno</button>
+    <button onclick="somBotao(); abrirCertificadosAdmin()">Certificados</button>
+    <button onclick="somBotao(); abrirAnexos()">Anexar Arquivos</button>
+    <button onclick="somBotao(); abrirBuscarEGerir()">Buscar / Gerir Aluno</button>
+    <button onclick="somBotao(); abrirAulaIntegracaoAdmin()">AULA DE INTEGRAÇÃO</button>
+    <button onclick="somBotao(); abrirApostilaAdmin()">Gerenciar Apostila</button>
+    <button onclick="somBotao(); sair()">Sair</button>
+  </div>
+  <div id="conteudoADM"></div>
+</div>
+
+<!-- ======= PAINEL DO ALUNO ======= -->
+<div class="container" id="painelAluno" style="display:none">
+  <h2>Área do Aluno</h2>
+  <div class="botoes-coluna">
+    <button onclick="verCadastro()">Meu Cadastro</button>
+    <button onclick="verCronograma()">Cronograma</button>
+    <button onclick="baixarArquivo('apostila')">Apostila</button>
+    <button onclick="verNotasAluno()">Notas</button>
+    <button onclick="baixarArquivo('contrato')">Contrato</button>
+    <button onclick="verCertificadosAluno()">Certificados</button>
+    <button onclick="verAulaIntegracao()">AULA DE INTEGRAÇÃO</button>
+    <button onclick="somBotao(); sair()">Sair</button>
+  </div>
+  <div id="dadosAluno"></div>
+</div>
+
+<div id="alerta" class="alerta"></div>
+
+<script>
+/* ======= Estado inicial ======= */
+let alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+let arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}'); // cronograma_TURMA, notas_TURMA_mod, cpf_contrato, apostila:{url,ts}, videoAulaIntegracao:{url,ts}
+let certificados = JSON.parse(localStorage.getItem('certificados') || '{}'); // certificados_CPF => [{url,ts},...]
+let usuarioLogado = null;
+
+/* ======= Utilitários ======= */
+function salvarEstado(){
+  localStorage.setItem('alunos', JSON.stringify(alunos));
+  localStorage.setItem('arquivos', JSON.stringify(arquivos));
+  localStorage.setItem('certificados', JSON.stringify(certificados));
+}
+function somBotao(){ new Audio("https://www.soundjay.com/buttons/sounds/button-16.mp3").play().catch(()=>{}); }
+function alertaMsg(txt){ const a=document.getElementById('alerta'); a.innerText=txt; a.style.display='block'; setTimeout(()=>a.style.display='none',3000); }
+
+/* ======= LOGIN / SAIR ======= */
+function login(){
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+
+  const tipo = document.getElementById('tipoUsuario').value;
+  const user = document.getElementById('usuario').value.trim();
+  const pass = document.getElementById('senha').value.trim();
+
+  // administrador principal (credenciais fixas)
+  if(tipo === 'adm' && user === 'ADM26' && pass === 'ADM26'){
+    document.getElementById('loginBox').style.display='none';
+    document.getElementById('painelADM').style.display='block';
+    return;
+  }
+
+  const aluno = alunos.find(a => a.usuario === user && a.senha === pass);
+  if(!aluno){
+    document.getElementById('mensagemLogin').innerText = "Usuário ou senha incorretos.";
+    return;
+  }
+  usuarioLogado = aluno;
+  document.getElementById('mensagemLogin').innerText = '';
+  document.getElementById('loginBox').style.display='none';
+  document.getElementById('painelAluno').style.display='block';
+}
+
+function sair(){
+  document.getElementById('painelADM').style.display='none';
+  document.getElementById('painelAluno').style.display='none';
+  document.getElementById('loginBox').style.display='block';
+  document.getElementById('usuario').value='';
+  document.getElementById('senha').value='';
+  usuarioLogado=null;
+  document.getElementById('mensagemLogin').innerText='';
+}
+
+/* ======= CADASTRO ======= */
+function abrirCadastroAluno(){
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>Cadastro de Aluno</h3>
+    <input id="nome" placeholder="Nome Completo"><br>
+    <input id="cpf" placeholder="CPF"><br>
+    <input id="usuarioAluno" placeholder="Usuário"><br>
+    <input id="senhaAluno" placeholder="Senha"><br>
+    <input id="email" placeholder="E-mail"><br>
+    <input id="telefone" placeholder="Telefone"><br>
+    <input id="endereco" placeholder="Endereço"><br>
+    <input id="numero" placeholder="Número"><br>
+    <input id="cep" placeholder="CEP"><br>
+    <input id="cidade" placeholder="Cidade"><br>
+    <textarea id="obs" placeholder="Observações" rows="2"></textarea><br>
+    <input id="turma" placeholder="Turma"><br>
+    <select id="pagamento"><option value="cartao">Cartão</option><option value="boleto">Boleto</option><option value="avista">À Vista</option></select><br>
+    <label>Contrato (PDF)</label><input type="file" accept="application/pdf" id="contratoAluno"><br>
+    <button onclick="somBotao(); cadastrarAluno()">Cadastrar</button>
+    <p id="msgCadastro"></p>
+  `;
+}
+
+function cadastrarAluno(){
+  const nome = document.getElementById('nome').value.trim();
+  const cpf = document.getElementById('cpf').value.trim();
+  const usuarioAluno = document.getElementById('usuarioAluno').value.trim();
+  const senhaAluno = document.getElementById('senhaAluno').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const telefone = document.getElementById('telefone').value.trim();
+  const endereco = document.getElementById('endereco').value.trim();
+  const numero = document.getElementById('numero').value.trim();
+  const cep = document.getElementById('cep').value.trim();
+  const cidade = document.getElementById('cidade').value.trim();
+  const obs = document.getElementById('obs').value.trim();
+  const turma = document.getElementById('turma').value.trim();
+  const pagamento = document.getElementById('pagamento').value;
+  const contratoFile = document.getElementById('contratoAluno').files[0];
+
+  if(!nome||!cpf||!usuarioAluno||!senhaAluno||!email||!telefone||!endereco||!numero||!cep||!cidade||!turma){
+    alert('Preencha todos os campos obrigatórios!'); return;
+  }
+
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  if(alunos.some(a=>a.cpf===cpf)){ alert('Já existe um aluno com esse CPF.'); return; }
+
+  const novo = {nome, cpf, usuario:usuarioAluno, senha:senhaAluno, email, telefone, endereco, numero, cep, cidade, obs, turma, pagamento};
+  alunos.push(novo);
+  salvarEstado();
+
+  if(contratoFile){
+    const url = URL.createObjectURL(contratoFile);
+    arquivos[cpf + '_contrato'] = url;
+    salvarEstado();
+  }
+
+  document.getElementById('msgCadastro').innerText = '✅ Aluno cadastrado com sucesso!';
+  alertaMsg('✅ Cadastro finalizado!');
+  document.getElementById('conteudoADM').innerHTML = '';
+}
+
+/* ======= BUSCAR / GERIR (ADMIN) ======= */
+function abrirBuscarEGerir(){
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>Buscar / Gerir Aluno</h3>
+    <input id="busca" placeholder="Nome, CPF ou Telefone">
+    <button onclick="somBotao(); pesquisarAlunoAdmin()">Pesquisar</button>
+    <div id="resultadoPesquisa"></div>
+  `;
+}
+
+function pesquisarAlunoAdmin(){
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+
+  const q = (document.getElementById('busca').value || '').toLowerCase().trim();
+  const container = document.getElementById('resultadoPesquisa');
+  container.innerHTML = '';
+
+  if(!q){ container.innerHTML = '<p>Digite um nome, CPF ou telefone para pesquisar.</p>'; return; }
+
+  const resultado = alunos.filter(a=>{
+    const nome=(a.nome||'').toLowerCase();
+    const cpf=(a.cpf||'').toLowerCase();
+    const tel=(a.telefone||'').toLowerCase();
+    return nome.includes(q) || cpf.includes(q) || tel.includes(q);
+  });
+
+  if(resultado.length === 0){ container.innerHTML = '<p>Nenhum aluno encontrado.</p>'; return; }
+
+  resultado.forEach(aluno=>{
+    const bloco = document.createElement('div');
+    bloco.className = 'result-block';
+    let html = '';
+    html += `<p><strong>Nome:</strong> ${aluno.nome}</p>`;
+    html += `<p><strong>CPF:</strong> ${aluno.cpf}</p>`;
+    html += `<p><strong>Usuário:</strong> ${aluno.usuario}</p>`;
+    html += `<p><strong>E-mail:</strong> ${aluno.email}</p>`;
+    html += `<p><strong>Telefone:</strong> ${aluno.telefone}</p>`;
+    html += `<p><strong>Endereço:</strong> ${aluno.endereco}, ${aluno.numero} - ${aluno.cidade} (CEP: ${aluno.cep})</p>`;
+    html += `<p><strong>Turma:</strong> ${aluno.turma}</p>`;
+    html += `<p><strong>Obs:</strong> ${aluno.obs || '-'}</p>`;
+
+    const contratoKey = aluno.cpf + '_contrato';
+    const contrato = arquivos[contratoKey];
+    if(contrato) html += `<p><a href="${contrato}" target="_blank">Download Contrato</a></p>`;
+    else html += `<p>Contrato: não anexado</p>`;
+
+    html += `<div style="margin-top:8px">
+      <button class="small" onclick="editarAlunoInline('${aluno.cpf}', this.parentElement.parentElement)">Editar</button>
+      <button class="small" onclick="abrirTrocarTurma('${aluno.cpf}')">Trocar Turma</button>
+      <button class="small" onclick="substituirContrato('${aluno.cpf}')">Substituir Contrato</button>
+      <button class="small" onclick="removerAluno('${aluno.cpf}')">Excluir</button>
+    </div>`;
+
+    bloco.innerHTML = html;
+    container.appendChild(bloco);
+  });
+}
+
+/* ======= EDIÇÃO INLINE / SALVAR ======= */
+function editarAlunoInline(cpf, blocoEl){
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  const idx = alunos.findIndex(a=>a.cpf===cpf);
+  if(idx < 0){ alert('Aluno não encontrado'); return; }
+  const a = alunos[idx];
+
+  // substituir bloco por formulário simples
+  blocoEl.innerHTML = `
+    <p><strong>Editando:</strong> ${a.nome} (CPF: ${a.cpf})</p>
+    <input id="inline_nome" value="${a.nome}"><br>
+    <input id="inline_email" value="${a.email}"><br>
+    <input id="inline_telefone" value="${a.telefone}"><br>
+    <input id="inline_endereco" value="${a.endereco}"><br>
+    <input id="inline_numero" value="${a.numero||''}" placeholder="Número"><br>
+    <input id="inline_cep" value="${a.cep}"><br>
+    <input id="inline_cidade" value="${a.cidade}"><br>
+    <textarea id="inline_obs" rows="2">${a.obs||''}</textarea><br>
+    <input id="inline_turma" value="${a.turma}"><br>
+    <button onclick="salvarEdicaoInline('${cpf}')">Salvar</button>
+    <button onclick="pesquisarAlunoAdmin()">Cancelar</button>
+  `;
+}
+
+function salvarEdicaoInline(cpf){
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  const i = alunos.findIndex(x=>x.cpf===cpf);
+  if(i<0){ alert('Aluno não encontrado'); return; }
+  alunos[i].nome = document.getElementById('inline_nome').value.trim();
+  alunos[i].email = document.getElementById('inline_email').value.trim();
+  alunos[i].telefone = document.getElementById('inline_telefone').value.trim();
+  alunos[i].endereco = document.getElementById('inline_endereco').value.trim();
+  alunos[i].numero = document.getElementById('inline_numero').value.trim();
+  alunos[i].cep = document.getElementById('inline_cep').value.trim();
+  alunos[i].cidade = document.getElementById('inline_cidade').value.trim();
+  alunos[i].obs = document.getElementById('inline_obs').value.trim();
+  alunos[i].turma = document.getElementById('inline_turma').value.trim();
+  salvarEstado();
+  alertaMsg('✅ Dados do aluno atualizados.');
+  pesquisarAlunoAdmin();
+}
+
+/* ======= TROCAR TURMA / SUBSTITUIR CONTRATO / REMOVER ALUNO ======= */
+function abrirTrocarTurma(cpf){
+  const nova = prompt('Informe a nova turma para o aluno (ex: T-01):');
+  if(nova === null) return;
+  if(!nova.trim()){ alert('Turma inválida'); return; }
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  const i = alunos.findIndex(a=>a.cpf===cpf);
+  if(i<0){ alert('Aluno não encontrado'); return; }
+  alunos[i].turma = nova.trim();
+  salvarEstado();
+  alertaMsg('✅ Turma atualizada.');
+  pesquisarAlunoAdmin();
+}
+
+function substituirContrato(cpf){
+  const fi = document.createElement('input');
+  fi.type='file'; fi.accept='application/pdf';
+  fi.onchange = function(e){
+    const f = e.target.files[0];
+    if(!f) return;
+    const url = URL.createObjectURL(f);
+    arquivos[cpf + '_contrato'] = url;
+    salvarEstado();
+    alertaMsg('📄 Contrato substituído com sucesso!');
+    pesquisarAlunoAdmin();
+  };
+  fi.click();
+}
+
+function removerAluno(cpf){
+  if(!confirm('Confirma exclusão deste aluno?')) return;
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  const idx = alunos.findIndex(a=>a.cpf===cpf);
+  if(idx >= 0){
+    alunos.splice(idx,1);
+    delete arquivos[cpf + '_contrato'];
+    delete certificados['certificados_' + cpf];
+    salvarEstado();
+    alertaMsg('🗑️ Aluno removido.');
+    pesquisarAlunoAdmin();
+  } else alert('Aluno não encontrado.');
+}
+
+/* ======= ANEXAR ARQUIVOS (NOTAS / CRONOGRAMA) ======= */
+function abrirAnexos(){
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>Anexar Arquivos</h3>
+    <button onclick="anexarNotas()">Anexar Notas</button>
+    <button onclick="anexarCronograma()">Anexar Cronograma</button>
+  `;
+}
+
+function anexarNotas(){
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>Anexar Notas</h3>
+    <input id="turmaNotas" placeholder="Nome da Turma"><br>
+    <label>Módulo:</label>
+    <select id="moduloNotas">
+      <option value="combate">Combate a Incêndio</option>
+      <option value="riscos">Gerenciamento de Riscos</option>
+      <option value="socorros">Primeiros Socorros</option>
+    </select><br>
+    <input type="file" accept="application/pdf" id="arquivoNotas"><br>
+    <button onclick="salvarNotas()">Salvar Notas</button>
+  `;
+}
+
+function salvarNotas(){
+  const turma = (document.getElementById('turmaNotas').value || '').trim();
+  const modulo = document.getElementById('moduloNotas').value;
+  const file = document.getElementById('arquivoNotas').files[0];
+  if(!turma || !file){ alert('Preencha todos os campos!'); return; }
+  const url = URL.createObjectURL(file);
+  arquivos['notas_' + turma + '_' + modulo] = url;
+  salvarEstado();
+  alertaMsg('✅ Notas anexadas com sucesso!');
+  document.getElementById('conteudoADM').innerHTML = '';
+}
+
+function anexarCronograma(){
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>Anexar Cronograma</h3>
+    <input id="turmaCrono" placeholder="Nome da Turma"><br>
+    <input type="file" accept="application/pdf" id="arquivoCrono"><br>
+    <button onclick="salvarCronograma()">Salvar Cronograma</button>
+  `;
+}
+
+function salvarCronograma(){
+  const turma = (document.getElementById('turmaCrono').value || '').trim();
+  const file = document.getElementById('arquivoCrono').files[0];
+  if(!turma || !file){ alert('Preencha todos os campos!'); return; }
+  const url = URL.createObjectURL(file);
+  arquivos['cronograma_' + turma] = url;
+  salvarEstado();
+  alertaMsg('✅ Cronograma anexado com sucesso!');
+  document.getElementById('conteudoADM').innerHTML = '';
+}
+
+/* ======= APOSTILA (ADMIN) - disponível 5 anos ======= */
+function abrirApostilaAdmin(){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  let html = `<h3>Gerenciar Apostila (disponível para todos os alunos por 5 anos)</h3>`;
+  if(arquivos.apostila && arquivos.apostila.url){
+    const ts = arquivos.apostila.ts || 0;
+    const d = new Date(ts);
+    html += `<p>Apostila enviada em: ${d.toLocaleString()}</p>`;
+    html += `<button onclick="removerApostila()">Remover Apostila</button><br><br>`;
+  } else html += `<p>Nenhuma apostila anexada.</p>`;
+  html += `<input type="file" id="arquivoApostila" accept="application/pdf"><br><button onclick="salvarApostila()">Enviar/Atualizar Apostila</button>`;
+  document.getElementById('conteudoADM').innerHTML = html;
+}
+
+function salvarApostila(){
+  const file = document.getElementById('arquivoApostila').files[0];
+  if(!file){ alert('Escolha o arquivo da apostila.'); return; }
+  const url = URL.createObjectURL(file);
+  arquivos.apostila = { url: url, ts: Date.now() };
+  salvarEstado();
+  alertaMsg('✅ Apostila enviada. Disponível para os alunos por 5 anos.');
+  abrirApostilaAdmin();
+}
+
+function removerApostila(){
+  if(!confirm('Remover a apostila do sistema?')) return;
+  delete arquivos.apostila;
+  salvarEstado();
+  alertaMsg('🗑️ Apostila removida.');
+  abrirApostilaAdmin();
+}
+
+/* ======= CERTIFICADOS (ADMIN & ALUNO) ======= */
+function abrirCertificadosAdmin(){
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>Gerenciar Certificados</h3>
+    <p>Adicione até 10 certificados (PDF) por aluno. Informe o CPF e selecione arquivos.</p>
+    <input id="cpfCertificado" placeholder="CPF do Aluno"><br>
+    <input type="file" id="certFiles" accept="application/pdf" multiple><br>
+    <button onclick="salvarCertificados()">Anexar Certificados</button>
+    <div id="listaCertificadosAdmin"></div>
+  `;
+  listarCertificadosTodos();
+}
+
+function salvarCertificados(){
+  const cpf = (document.getElementById('cpfCertificado').value || '').trim();
+  const files = document.getElementById('certFiles').files;
+  if(!cpf){ alert('Informe o CPF.'); return; }
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  if(!alunos.some(a=>a.cpf===cpf)){ alert('CPF não encontrado. Cadastre o aluno primeiro.'); return; }
+  if(files.length===0){ alert('Selecione pelo menos um arquivo.'); return; }
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+  if(!certificados[cpf]) certificados[cpf]=[];
+  if(certificados[cpf].length + files.length > 10){ alert('Limite de 10 certificados por aluno.'); return; }
+  for(let f of files){
+    const url = URL.createObjectURL(f);
+    certificados[cpf].push({ url: url, ts: Date.now() });
+  }
+  salvarEstado();
+  alertaMsg('✅ Certificados anexados.');
+  listarCertificadosPorCPF(cpf);
+}
+
+function listarCertificadosTodos(){
+  const div = document.getElementById('listaCertificadosAdmin');
+  div.innerHTML = '';
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+  for(const chave in certificados){
+    const cpf = chave;
+    const lista = certificados[cpf];
+    if(!lista || lista.length===0) continue;
+    let html = `<div style="background:rgba(255,255,255,0.03);padding:8px;margin:6px;border-radius:6px;"><b>CPF:</b> ${cpf}<br>`;
+    lista.forEach((c,i)=>{
+      html += `<a href="${c.url}" target="_blank">Certificado ${i+1}</a> (${new Date(c.ts).toLocaleDateString()}) <button onclick="removerCertificadoCPF('${cpf}',${i})">Remover</button><br>`;
+    });
+    html += `</div>`;
+    div.insertAdjacentHTML('beforeend', html);
+  }
+  if(div.innerHTML==='') div.innerHTML = '<p>Nenhum certificado cadastrado.</p>';
+}
+
+function listarCertificadosPorCPF(cpf){
+  const div = document.getElementById('listaCertificadosAdmin');
+  div.innerHTML = '';
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+  const lista = certificados[cpf] || [];
+  if(lista.length===0){ div.innerHTML = '<p>Nenhum certificado para esse CPF.</p>'; return; }
+  let html = `<div style="background:rgba(255,255,255,0.03);padding:8px;margin:6px;border-radius:6px;"><b>CPF:</b> ${cpf}<br>`;
+  lista.forEach((c,i)=>{
+    html += `<a href="${c.url}" target="_blank">Certificado ${i+1}</a> (${new Date(c.ts).toLocaleDateString()}) <button onclick="removerCertificadoCPF('${cpf}',${i})">Remover</button><br>`;
+  });
+  html += `</div>`;
+  div.innerHTML = html;
+}
+
+function removerCertificadoCPF(cpf, idx){
+  if(!confirm('Remover esse certificado?')) return;
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+  if(!certificados[cpf]) return;
+  certificados[cpf].splice(idx,1);
+  salvarEstado();
+  alertaMsg('🗑️ Certificado removido.');
+  listarCertificadosPorCPF(cpf);
+}
+
+/* ======= VER NO PAINEL DO ALUNO ======= */
+function verCadastro(){
+  if(!usuarioLogado){ alert('Faça login como aluno.'); return; }
+  document.getElementById('dadosAluno').innerHTML = `
+    <h3>Meus Dados</h3>
+    <p><strong>Nome:</strong> ${usuarioLogado.nome}</p>
+    <p><strong>CPF:</strong> ${usuarioLogado.cpf}</p>
+    <p><strong>Usuário:</strong> ${usuarioLogado.usuario}</p>
+    <p><strong>E-mail:</strong> ${usuarioLogado.email}</p>
+    <p><strong>Telefone:</strong> ${usuarioLogado.telefone}</p>
+    <p><strong>Endereço:</strong> ${usuarioLogado.endereco}, ${usuarioLogado.numero} - ${usuarioLogado.cidade} (CEP: ${usuarioLogado.cep})</p>
+    <p><strong>Turma:</strong> ${usuarioLogado.turma}</p>
+    <p><strong>Observações:</strong> ${usuarioLogado.obs || '-'}</p>
+  `;
+}
+
+function verCronograma(){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  if(!usuarioLogado){ alert('Faça login como aluno.'); return; }
+  const key = 'cronograma_' + usuarioLogado.turma;
+  const file = arquivos[key];
+  if(file) window.open(file, '_blank'); else alert('Cronograma não disponível para sua turma.');
+}
+
+function verNotasAluno(){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  if(!usuarioLogado){ alert('Faça login como aluno.'); return; }
+  const t = usuarioLogado.turma;
+  const modules = [
+    {k:'combate', label:'Combate a Incêndio'},
+    {k:'riscos', label:'Gerenciamento de Riscos'},
+    {k:'socorros', label:'Primeiros Socorros'}
+  ];
+  let html = '<h3>Notas</h3>';
+  modules.forEach(m=>{
+    const file = arquivos['notas_' + t + '_' + m.k];
+    if(file) html += `<p><a href="${file}" target="_blank">${m.label}</a></p>`;
+    else html += `<p>${m.label}: Não disponível</p>`;
+  });
+  document.getElementById('dadosAluno').innerHTML = html;
+}
+
+/* ======= AULA DE INTEGRAÇÃO (ADMIN) - bloco dentro do painel ======= */
+function abrirAulaIntegracaoAdmin(){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  const existing = arquivos.videoAulaIntegracao && arquivos.videoAulaIntegracao.url ? arquivos.videoAulaIntegracao.url : '';
+  document.getElementById('conteudoADM').innerHTML = `
+    <h3>AULA DE INTEGRAÇÃO</h3>
+    <p>Cole o link do vídeo (YouTube ou URL pública) abaixo. Alunos poderão abrir esse link.</p>
+    <input id="linkAulaIntegracao" placeholder="Cole o link do vídeo aqui" value="${existing}"><br>
+    <button onclick="salvarAulaIntegracao()">Salvar Vídeo</button>
+    <button onclick="removerAulaIntegracao()">Remover Vídeo</button>
+    <div id="previewAulaIntegracao" style="margin-top:10px;text-align:left;"></div>
+  `;
+  atualizarPreviewAulaIntegracao();
+}
+
+function salvarAulaIntegracao(){
+  const link = (document.getElementById('linkAulaIntegracao').value || '').trim();
+  if(!link){ alert('Cole o link do vídeo antes de salvar.'); return; }
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  arquivos.videoAulaIntegracao = { url: link, ts: Date.now() };
+  salvarEstado();
+  alertaMsg('✅ Vídeo salvo para Aula de Integração.');
+  atualizarPreviewAulaIntegracao();
+}
+
+function removerAulaIntegracao(){
+  if(!confirm('Remover o vídeo de Aula de Integração?')) return;
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  delete arquivos.videoAulaIntegracao;
+  salvarEstado();
+  alertaMsg('🗑️ Vídeo de Aula de Integração removido.');
+  abrirAulaIntegracaoAdmin();
+}
+
+function atualizarPreviewAulaIntegracao(){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  const previewDiv = document.getElementById('previewAulaIntegracao');
+  if(!previewDiv) return;
+  if(arquivos.videoAulaIntegracao && arquivos.videoAulaIntegracao.url){
+    const url = arquivos.videoAulaIntegracao.url;
+    const d = new Date(arquivos.videoAulaIntegracao.ts || Date.now());
+    previewDiv.innerHTML = `<p><strong>Link atual:</strong> <a href="${url}" target="_blank">${url}</a></p><p>Salvo em: ${d.toLocaleString()}</p>`;
+  } else {
+    previewDiv.innerHTML = '<p>Nenhum vídeo salvo.</p>';
+  }
+}
+
+/* ======= AULA DE INTEGRAÇÃO (ALUNO) - abrir o link salvo ======= */
+function verAulaIntegracao(){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  if(!usuarioLogado){ alert('Faça login como aluno.'); return; }
+  const v = arquivos.videoAulaIntegracao && arquivos.videoAulaIntegracao.url ? arquivos.videoAulaIntegracao.url : null;
+  if(!v){ alert('Não há nenhum vídeo disponível.'); return; }
+  // abrir em nova aba
+  window.open(v, '_blank');
+}
+
+/* ======= BAIXAR ARQUIVOS / CERTIFICADOS - resto mantido ======= */
+function baixarArquivo(tipo){
+  arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+  if(!usuarioLogado){ alert('Faça login como aluno.'); return; }
+  if(tipo === 'contrato'){
+    const file = arquivos[usuarioLogado.cpf + '_contrato'];
+    if(file) window.open(file, '_blank'); else alert('Contrato não disponível.');
+    return;
+  }
+  if(tipo === 'apostila'){
+    const ap = arquivos.apostila;
+    if(!ap || !ap.url){ alert('Apostila não disponível.'); return; }
+    const now = Date.now();
+    const fiveYearsMs = 5 * 365 * 24 * 60 * 60 * 1000;
+    if(ap.ts && (now - ap.ts) <= fiveYearsMs) window.open(ap.url, '_blank');
+    else alert('Apostila não disponível (fora do período de 5 anos).');
+    return;
+  }
+  alert('Tipo desconhecido.');
+}
+
+function verCertificadosAluno(){
+  certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+  if(!usuarioLogado){ alert('Faça login como aluno.'); return; }
+  const cpf = usuarioLogado.cpf;
+  const lista = certificados[cpf] || [];
+  let html = '<h3>Meus Certificados</h3>';
+  if(lista.length===0) html += '<p>Nenhum certificado disponível.</p>';
+  else {
+    const agora = Date.now();
+    const doisAnos = 2 * 365 * 24 * 60 * 60 * 1000;
+    lista.forEach((c,i)=>{
+      if((agora - c.ts) <= doisAnos) html += `<p><a href="${c.url}" target="_blank">Certificado ${i+1}</a></p>`;
+      else html += `<p>Certificado ${i+1}: ⚠️ Validade expirada — atualize sua formação.</p>`;
+    });
+  }
+  document.getElementById('dadosAluno').innerHTML = html;
+}
+
+/* ======= NOVA: abrirEditarAluno() - lista todos os alunos para edição ======= */
+function abrirEditarAluno(){
+  alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+  if(!alunos || alunos.length===0){
+    document.getElementById('conteudoADM').innerHTML = '<h3>Editar Aluno</h3><p>Nenhum aluno cadastrado.</p>';
+    return;
+  }
+  let html = '<h3>Editar Aluno (lista)</h3>';
+  html += '<div id="listaEditar">';
+  alunos.forEach(a=>{
+    html += `<div class="result-block">
+      <p><strong>${a.nome}</strong> — CPF: ${a.cpf} — Turma: ${a.turma || '-'}</p>
+      <button class="small" onclick="editarAlunoInline('${a.cpf}', this.parentElement)">Editar</button>
+      <button class="small" onclick="abrirTrocarTurma('${a.cpf}')">Trocar Turma</button>
+      <button class="small" onclick="substituirContrato('${a.cpf}')">Substituir Contrato</button>
+      <button class="small" onclick="removerAluno('${a.cpf}')">Excluir</button>
+    </div>`;
+  });
+  html += '</div>';
+  document.getElementById('conteudoADM').innerHTML = html;
+}
+
+/* ======= Inicialização segura ======= */
+(function init(){
+  try{
+    alunos = JSON.parse(localStorage.getItem('alunos') || '[]');
+    arquivos = JSON.parse(localStorage.getItem('arquivos') || '{}');
+    certificados = JSON.parse(localStorage.getItem('certificados') || '{}');
+  }catch(e){
+    alunos = []; arquivos = {}; certificados = {};
+    salvarEstado();
+  }
+})();
+</script>
+</body>
+</html>
